@@ -1,0 +1,62 @@
+name: Release publish
+
+on:
+  workflow_call:
+    inputs:
+      product-name:
+        description: 'Product name used for the artifact pattern, Nexus targetdir, and GitHub Release asset names (e.g. "TICSc")'
+        type: string
+        required: true
+      semver:
+        description: 'Semantic version to publish under (e.g. the build job''s semver output)'
+        type: string
+        required: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ inputs.product-name }}-package-*
+          merge-multiple: true
+
+      - name: List package files
+        id: files
+        env:
+          PRODUCT_NAME: ${{ inputs.product-name }}
+        run: |
+          # tiobe/upload-artifacts-action's `files` input takes literal,
+          # newline-separated filenames -- it does not expand shell globs
+          # itself (confirmed the hard way: `files: TICSc-*.zip` failed
+          # with "ENOENT ... lstat 'TICSc-*.zip'", the literal string).
+          # Resolving the glob here, in a real shell, and passing the
+          # expanded list through works for however many per-arch zips
+          # actually exist.
+          {
+            echo 'list<<PKGFILES_EOF'
+            ls "$PRODUCT_NAME"-*.zip
+            echo 'PKGFILES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload package to Nexus
+        uses: tiobe/upload-artifacts-action/upload@v2
+        with:
+          repo: checkers
+          targetdir: ${{ inputs.product-name }}/${{ inputs.semver }}
+          files: ${{ steps.files.outputs.list }}
+          username: ${{ secrets.PRIVATE_NEXUS_USERNAME }}
+          password: ${{ secrets.PRIVATE_NEXUS_PASSWORD }}
+
+      - name: Attach release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT_NAME: ${{ inputs.product-name }}
+        run: |
+          # This job never runs actions/checkout (it only downloads a
+          # build artifact), so there's no .git directory for `gh` to
+          # infer the target repo from -- without --repo it fails with
+          # "fatal: not a git repository (or any of the parent
+          # directories): .git" before even attempting the upload.
+          gh release upload "${{ github.event.release.tag_name }}" "$PRODUCT_NAME"-*.zip --clobber --repo ${{ github.repository }}
