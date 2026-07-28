@@ -15,6 +15,11 @@ Rules for contributing here, in decreasing order of importance:
 - Workflows here must only use the `workflow_call` trigger. They execute in the
   **calling** repository's context, with the caller's permissions and secrets —
   this repository itself has no secrets and runs nothing on its own.
+- Pin every action (`uses:` step) to a full commit SHA with a trailing
+  `# vX.Y.Z` comment — tags and branches are mutable, so a SHA is the only ref
+  that guarantees what actually runs. When bumping a version, update the SHA
+  and the comment together. (Callers are encouraged to reference this repo's
+  workflows the same way.)
 
 ## release-publish.yml
 

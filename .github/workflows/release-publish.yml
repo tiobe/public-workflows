@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download package artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: ${{ inputs.product-name }}-package-*
           merge-multiple: true
@@ -41,7 +41,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Upload package to Nexus
-        uses: tiobe/upload-artifacts-action/upload@v2
+        uses: tiobe/upload-artifacts-action/upload@42cddccbaeafc495ea992d01c009713e7588c170 # v2.0.0
         with:
           repo: checkers
           targetdir: ${{ inputs.product-name }}/${{ inputs.semver }}
