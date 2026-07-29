@@ -80,3 +80,20 @@ jobs:
             --body "elegant-common was pushed to at [$SHORT_SHA](https://github.com/tiobe/elegant-common/commit/$SHA). Merging this PR gives GitVersion a new commit on main to bump the patch version from, and triggers this repo's own release the same way any other commit to main would." \
             --head "$branch" \
             --base main
+
+      - name: Assign bump PR to elegant-common's commit author
+        if: steps.compare.outputs.changed == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READ_TOKEN: ${{ secrets.GH_PAT }}
+          SHA: ${{ steps.latest.outputs.sha }}
+          SHORT_SHA: ${{ steps.latest.outputs.short_sha }}
+        run: |
+          branch="elegant-common-bump/$SHORT_SHA"
+          login=$(GH_TOKEN="$READ_TOKEN" gh api "repos/tiobe/elegant-common/commits/$SHA" --jq '.author.login // empty')
+          if [ -z "$login" ]; then
+            echo "No GitHub account resolved for elegant-common commit $SHA -- leaving bump PR unassigned."
+            exit 0
+          fi
+          gh pr edit "$branch" --add-assignee "$login"

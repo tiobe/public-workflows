@@ -97,6 +97,14 @@ jobs:
 Requires the calling repo to have an `ELEGANT_COMMON_DEPLOY_KEY` secret (SSH deploy key with
 read access to `tiobe/elegant-common`).
 
+The bump PR is best-effort assigned to the GitHub account that authored the triggering
+elegant-common commit, resolved via the GitHub API using the `GH_PAT` secret (already an
+org-level secret visible to TICSc/TICSpp/GawlKeeper). This is a read-only lookup against
+elegant-common — everything else in this workflow still uses the calling repo's own
+`github.token`. If no GitHub account can be resolved for the commit, or the resolved account
+isn't a collaborator on the calling repo, the bump PR is left unassigned rather than failing
+the run.
+
 ### elegant-checkers-gitversion.yml
 
 A `gitversion` workflow for the elegant-common product repos. Unlike the `gitversion.yml`
