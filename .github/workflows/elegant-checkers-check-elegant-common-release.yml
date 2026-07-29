@@ -34,24 +34,22 @@ jobs:
             IdentitiesOnly yes
           SSHCONFIG
 
-      - name: Find latest elegant-common release tag
+      - name: Find latest elegant-common main commit
         id: latest
         run: |
-          tag=$(git ls-remote --tags git@elegant-common.github.com:tiobe/elegant-common.git \
-            | awk '{print $2}' | sed -e 's#refs/tags/##' \
-            | grep -v '\^{}$' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
-            | sort -V | tail -1)
-          if [ -z "$tag" ]; then
-            echo "::error::No plain-semver tag found on elegant-common"
+          sha=$(git ls-remote git@elegant-common.github.com:tiobe/elegant-common.git refs/heads/main | awk '{print $1}')
+          if [ -z "$sha" ]; then
+            echo "::error::Could not resolve elegant-common's main branch HEAD"
             exit 1
           fi
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${sha:0:12}" >> "$GITHUB_OUTPUT"
 
       - name: Compare against pinned version
         id: compare
         run: |
           current=$(cat .elegant-common-version 2>/dev/null || true)
-          if [ "$current" = "${{ steps.latest.outputs.tag }}" ]; then
+          if [ "$current" = "${{ steps.latest.outputs.sha }}" ]; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -61,23 +59,24 @@ jobs:
         if: steps.compare.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.latest.outputs.tag }}
+          SHA: ${{ steps.latest.outputs.sha }}
+          SHORT_SHA: ${{ steps.latest.outputs.short_sha }}
           TICKET_ID: ${{ inputs.ticket-id }}
         run: |
-          branch="elegant-common-bump/$TAG"
+          branch="elegant-common-bump/$SHORT_SHA"
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-            echo "Branch $branch already exists -- an open PR presumably already covers this tag."
+            echo "Branch $branch already exists -- an open PR presumably already covers this commit."
             exit 0
           fi
           git config user.name "elegant-common-release-bot"
           git config user.email "actions@tiobe.com"
           git checkout -b "$branch"
-          echo "$TAG" > .elegant-common-version
+          echo "$SHA" > .elegant-common-version
           git add .elegant-common-version
-          git commit -m "$TICKET_ID: Pick up elegant-common $TAG"
+          git commit -m "$TICKET_ID: Pick up elegant-common $SHORT_SHA"
           git push origin "$branch"
           gh pr create \
-            --title "$TICKET_ID: Pick up elegant-common $TAG" \
-            --body "elegant-common released [$TAG](https://github.com/tiobe/elegant-common/releases/tag/$TAG). Merging this PR gives GitVersion a new commit on main to bump the patch version from, and triggers this repo's own release the same way any other commit to main would." \
+            --title "$TICKET_ID: Pick up elegant-common $SHORT_SHA" \
+            --body "elegant-common was pushed to at [$SHORT_SHA](https://github.com/tiobe/elegant-common/commit/$SHA). Merging this PR gives GitVersion a new commit on main to bump the patch version from, and triggers this repo's own release the same way any other commit to main would." \
             --head "$branch" \
             --base main

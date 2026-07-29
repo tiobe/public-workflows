@@ -58,7 +58,7 @@ configured here.
 ## elegant-checkers
 
 Workflows shared by the elegant-common-based product repos (TICSc, TICSpp, GawlKeeper, ...):
-checking upstream `tiobe/elegant-common` releases and bumping the pinned version, plus a
+checking upstream `tiobe/elegant-common` for new commits and bumping the pinned version, plus a
 GitVersion variant tailored to how these repos actually version themselves.
 
 Note: these live as flat files directly in `.github/workflows/`, not under an
@@ -70,8 +70,9 @@ the open feature request [actions/runner#2102](https://github.com/actions/runner
 
 ### elegant-checkers-check-elegant-common-release.yml
 
-Polls `tiobe/elegant-common` for the latest plain-semver tag and, if it differs from the
-calling repo's committed `.elegant-common-version` file, opens a bump PR.
+Polls `tiobe/elegant-common`'s `main` branch HEAD commit and, if it differs from the
+calling repo's committed `.elegant-common-version` file, opens a bump PR — i.e. propagation is
+per push to elegant-common's `main`, not gated on elegant-common cutting a tagged release.
 
 Usage from a product repo:
 
