@@ -71,7 +71,11 @@ the open feature request [actions/runner#2102](https://github.com/actions/runner
 ### elegant-checkers-check-elegant-common-release.yml
 
 Polls `tiobe/elegant-common` for the latest plain-semver tag and, if it differs from the
-calling repo's committed `.elegant-common-version` file, opens a bump PR.
+calling repo's committed `.elegant-common-version` file, opens a bump PR. Propagation is gated
+on elegant-common cutting a tagged release: the calling repo's own build/test/release pipelines
+are expected to check out elegant-common at this same pinned tag (read from
+`.elegant-common-version`) rather than a floating branch, so what gets tested and released is
+exactly the version this file records.
 
 Usage from a product repo:
 
@@ -95,6 +99,14 @@ jobs:
 
 Requires the calling repo to have an `ELEGANT_COMMON_DEPLOY_KEY` secret (SSH deploy key with
 read access to `tiobe/elegant-common`).
+
+The bump PR is best-effort assigned to the GitHub account that authored the commit the new
+elegant-common tag points at, resolved via the GitHub API using the `GH_PAT` secret (already an
+org-level secret visible to TICSc/TICSpp/GawlKeeper). This is a read-only lookup against
+elegant-common — everything else in this workflow still uses the calling repo's own
+`github.token`. If no GitHub account can be resolved for the tag, or the resolved account
+isn't a collaborator on the calling repo, the bump PR is left unassigned rather than failing
+the run.
 
 ### elegant-checkers-gitversion.yml
 
