@@ -1,0 +1,122 @@
+name: Check elegant dependency release
+
+on:
+  workflow_call:
+    inputs:
+      dependency-name:
+        description: 'Name of the tiobe/<name> dependency repo to check for new releases (e.g. "elegant-common", "elegant-sdk"). Also used to derive the version marker file (.<name>-version) and bump branch name.'
+        type: string
+        required: true
+      tag-pattern:
+        description: 'Extended regex (grep -E) a tag must fully match to be considered a release (default: plain semver, no prefix, matching elegant-common''s convention)'
+        type: string
+        default: '^[0-9]+\.[0-9]+\.[0-9]+$'
+        required: false
+      ticket-id:
+        description: 'Ticket ID prefix used in the bump commit message and PR title (e.g. "#38576")'
+        type: string
+        default: '#38576'
+        required: false
+    secrets:
+      deploy-key:
+        description: 'SSH deploy key with read access to the dependency repo (e.g. the calling repo''s existing ELEGANT_COMMON_DEPLOY_KEY / ELEGANT_SDK_DEPLOY_KEY secret)'
+        required: true
+      gh-pat:
+        description: 'PAT with read access to the dependency repo, used to resolve the release tag''s commit author for bump-PR auto-assignment (e.g. the existing GH_PAT secret). Optional, best-effort.'
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      DEPENDENCY_NAME: ${{ inputs.dependency-name }}
+      VERSION_FILE: .${{ inputs.dependency-name }}-version
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up deploy key for tiobe/${{ inputs.dependency-name }}
+        env:
+          DEPLOY_KEY: ${{ secrets.deploy-key }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          umask 077
+          echo "$DEPLOY_KEY" > ~/.ssh/dependency_key
+          ssh-keyscan -H github.com >> ~/.ssh/known_hosts
+          cat >> ~/.ssh/config <<SSHCONFIG
+          Host $DEPENDENCY_NAME.github.com
+            HostName github.com
+            User git
+            IdentityFile ~/.ssh/dependency_key
+            IdentitiesOnly yes
+          SSHCONFIG
+
+      - name: Find latest release tag
+        id: latest
+        env:
+          TAG_PATTERN: ${{ inputs.tag-pattern }}
+        run: |
+          tag=$(git ls-remote --tags "git@$DEPENDENCY_NAME.github.com:tiobe/$DEPENDENCY_NAME.git" \
+            | awk '{print $2}' | sed -e 's#refs/tags/##' \
+            | grep -v '\^{}$' | grep -E "$TAG_PATTERN" \
+            | sort -V | tail -1)
+          if [ -z "$tag" ]; then
+            echo "::error::No tag matching '$TAG_PATTERN' found on $DEPENDENCY_NAME"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Compare against pinned version
+        id: compare
+        run: |
+          current=$(cat "$VERSION_FILE" 2>/dev/null || true)
+          if [ "$current" = "${{ steps.latest.outputs.tag }}" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open bump PR
+        if: steps.compare.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.latest.outputs.tag }}
+          TICKET_ID: ${{ inputs.ticket-id }}
+        run: |
+          branch="$DEPENDENCY_NAME-bump/$TAG"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "Branch $branch already exists -- an open PR presumably already covers this tag."
+            exit 0
+          fi
+          git config user.name "elegant-checkers-release-bot"
+          git config user.email "actions@tiobe.com"
+          git checkout -b "$branch"
+          echo "$TAG" > "$VERSION_FILE"
+          git add "$VERSION_FILE"
+          git commit -m "$TICKET_ID: Pick up $DEPENDENCY_NAME $TAG"
+          git push origin "$branch"
+          gh pr create \
+            --title "$TICKET_ID: Pick up $DEPENDENCY_NAME $TAG" \
+            --body "$DEPENDENCY_NAME released [$TAG](https://github.com/tiobe/$DEPENDENCY_NAME/releases/tag/$TAG). Merging this PR gives GitVersion a new commit on main to bump the patch version from, and triggers this repo's own release the same way any other commit to main would." \
+            --head "$branch" \
+            --base main
+
+      - name: Assign bump PR to the release commit's author
+        if: steps.compare.outputs.changed == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READ_TOKEN: ${{ secrets.gh-pat }}
+          TAG: ${{ steps.latest.outputs.tag }}
+        run: |
+          branch="$DEPENDENCY_NAME-bump/$TAG"
+          login=$(GH_TOKEN="$READ_TOKEN" gh api "repos/tiobe/$DEPENDENCY_NAME/commits/$TAG" --jq '.author.login // empty')
+          if [ -z "$login" ]; then
+            echo "No GitHub account resolved for $DEPENDENCY_NAME tag $TAG -- leaving bump PR unassigned."
+            exit 0
+          fi
+          gh pr edit "$branch" --add-assignee "$login"
