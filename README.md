@@ -68,59 +68,11 @@ Note: these live as flat files directly in `.github/workflows/`, not under an
 the open feature request [actions/runner#2102](https://github.com/actions/runner/issues/2102)).
 "elegant-checkers" is just the grouping used in this README.
 
-### elegant-checkers-check-elegant-common-release.yml
-
-**Deprecated** — superseded by [`elegant-checkers-dependency-check.yml`](#elegant-checkers-dependency-checkyml)
-below, which does the same thing for any `tiobe/<name>` dependency instead of just
-`elegant-common`. This file is being kept as-is (not modified) until its existing callers
-(TICSc/TICSpp/GawlKeeper) are migrated over to the generic version, at which point it will be
-deleted.
-
-Polls `tiobe/elegant-common` for the latest plain-semver tag and, if it differs from the
-calling repo's committed `.elegant-common-version` file, opens a bump PR. Propagation is gated
-on elegant-common cutting a tagged release: the calling repo's own build/test/release pipelines
-are expected to check out elegant-common at this same pinned tag (read from
-`.elegant-common-version`) rather than a floating branch, so what gets tested and released is
-exactly the version this file records.
-
-Usage from a product repo:
-
-```yaml
-on:
-  schedule:
-    - cron: '0 6,18 * * *'
-  workflow_dispatch:
-
-permissions:
-  contents: write
-  pull-requests: write
-
-jobs:
-  check:
-    uses: tiobe/public-workflows/.github/workflows/elegant-checkers-check-elegant-common-release.yml@vN
-    with:
-      ticket-id: '#38576'   # optional, this is the default
-    secrets: inherit
-```
-
-Requires the calling repo to have an `ELEGANT_COMMON_DEPLOY_KEY` secret (SSH deploy key with
-read access to `tiobe/elegant-common`).
-
-The bump PR is best-effort assigned to the GitHub account that authored the commit the new
-elegant-common tag points at, resolved via the GitHub API using the `GH_PAT` secret (already an
-org-level secret visible to TICSc/TICSpp/GawlKeeper). This is a read-only lookup against
-elegant-common — everything else in this workflow still uses the calling repo's own
-`github.token`. If no GitHub account can be resolved for the tag, or the resolved account
-isn't a collaborator on the calling repo, the bump PR is left unassigned rather than failing
-the run.
-
 ### elegant-checkers-dependency-check.yml
 
-Generic version of `elegant-checkers-check-elegant-common-release.yml` above: polls any
-`tiobe/<dependency-name>` repo for its latest release tag and, if it differs from the calling
-repo's `.<dependency-name>-version` marker file, opens a bump PR. Same mechanism, parameterized
-so it also covers `tiobe/elegant-sdk` (or any future dependency) instead of only
-`elegant-common`.
+Polls any `tiobe/<dependency-name>` repo (e.g. `elegant-common`, `elegant-sdk`) for its latest
+release tag and, if it differs from the calling repo's `.<dependency-name>-version` marker file,
+opens a bump PR.
 
 Usage from a product repo (one job per dependency to track):
 
@@ -157,12 +109,12 @@ Unlike the other workflows in this repo, this one declares an explicit `secrets:
 (`deploy-key`, `gh-pat`) instead of relying on `secrets: inherit` — the deploy-key secret name
 differs per dependency (`ELEGANT_COMMON_DEPLOY_KEY` vs `ELEGANT_SDK_DEPLOY_KEY`, etc.), and
 GitHub Actions has no way to derive that name dynamically from the `dependency-name` input, so
-the caller maps its own correctly-named secret in explicitly. `gh-pat` reuses the existing
-org-level `GH_PAT` secret, same as the elegant-common-only workflow above.
+the caller maps its own correctly-named secret in explicitly. `gh-pat` is the existing
+org-level `GH_PAT` secret, used for a read-only lookup to resolve the release tag's commit
+author for bump-PR auto-assignment.
 
-`tag-pattern` defaults to plain semver with no prefix (elegant-common's convention); override it
-per dependency if that dependency tags differently (`tiobe/elegant-sdk` has no tags yet, so its
-eventual convention isn't confirmed).
+`tag-pattern` defaults to plain semver with no prefix (elegant-common's and elegant-sdk's shared
+convention); override it per dependency if a future one tags differently.
 
 ### elegant-checkers-gitversion.yml
 
