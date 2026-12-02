@@ -109,9 +109,24 @@ Unlike the other workflows in this repo, this one declares an explicit `secrets:
 (`deploy-key`, `gh-pat`) instead of relying on `secrets: inherit` — the deploy-key secret name
 differs per dependency (`ELEGANT_COMMON_DEPLOY_KEY` vs `ELEGANT_SDK_DEPLOY_KEY`, etc.), and
 GitHub Actions has no way to derive that name dynamically from the `dependency-name` input, so
-the caller maps its own correctly-named secret in explicitly. `gh-pat` is the existing
-org-level `GH_PAT` secret, used for a read-only lookup to resolve the release tag's commit
-author for bump-PR auto-assignment.
+the caller maps its own correctly-named secret in explicitly.
+
+Both secrets are optional, but at least one is needed to read the dependency repo:
+
+- `deploy-key` — an SSH deploy key with read access to the dependency repo. When given, it is
+  used to list the dependency's tags, exactly as before.
+- `gh-pat` — a token with read access to the dependency repo (e.g. the org-level `GH_PAT`
+  secret). When no `deploy-key` is given, it is used to list the dependency's tags through the
+  GitHub API, so a caller can drop its per-dependency deploy-key secrets and pass only
+  `gh-pat`. In either case it is also used for a read-only lookup to resolve the release tag's
+  commit author for bump-PR auto-assignment (best-effort).
+
+A caller that no longer needs deploy keys therefore only has to pass:
+
+```yaml
+    secrets:
+      gh-pat: ${{ secrets.GH_PAT }}
+```
 
 `tag-pattern` defaults to plain semver with no prefix (elegant-common's and elegant-sdk's shared
 convention); override it per dependency if a future one tags differently.

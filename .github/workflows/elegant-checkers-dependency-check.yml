@@ -19,10 +19,10 @@ on:
         required: false
     secrets:
       deploy-key:
-        description: 'SSH deploy key with read access to the dependency repo (e.g. the calling repo''s existing ELEGANT_COMMON_DEPLOY_KEY / ELEGANT_SDK_DEPLOY_KEY secret)'
-        required: true
+        description: 'SSH deploy key with read access to the dependency repo (e.g. the calling repo''s existing ELEGANT_COMMON_DEPLOY_KEY / ELEGANT_SDK_DEPLOY_KEY secret). Optional: when omitted, tags are listed with gh-pat instead.'
+        required: false
       gh-pat:
-        description: 'PAT with read access to the dependency repo, used to resolve the release tag''s commit author for bump-PR auto-assignment (e.g. the existing GH_PAT secret). Optional, best-effort.'
+        description: 'PAT with read access to the dependency repo (e.g. the org-level GH_PAT secret). Used to list the dependency''s tags when no deploy-key is given, and (best-effort) to resolve the release tag''s commit author for bump-PR auto-assignment. At least one of deploy-key / gh-pat is required.'
         required: false
 
 permissions:
@@ -35,10 +35,14 @@ jobs:
     env:
       DEPENDENCY_NAME: ${{ inputs.dependency-name }}
       VERSION_FILE: .${{ inputs.dependency-name }}-version
+      # The `secrets` context isn't available in step-level `if:`, so expose
+      # whether a deploy key was passed in as a plain env flag.
+      USE_DEPLOY_KEY: ${{ secrets.deploy-key != '' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Set up deploy key for tiobe/${{ inputs.dependency-name }}
+        if: env.USE_DEPLOY_KEY == 'true'
         env:
           DEPLOY_KEY: ${{ secrets.deploy-key }}
         run: |
@@ -59,9 +63,21 @@ jobs:
         id: latest
         env:
           TAG_PATTERN: ${{ inputs.tag-pattern }}
+          GH_PAT: ${{ secrets.gh-pat }}
         run: |
-          tag=$(git ls-remote --tags "git@$DEPENDENCY_NAME.github.com:tiobe/$DEPENDENCY_NAME.git" \
-            | awk '{print $2}' | sed -e 's#refs/tags/##' \
+          # A deploy key, when given, takes precedence so callers that already
+          # pass one keep behaving exactly as before; gh-pat is the fallback.
+          if [ "$USE_DEPLOY_KEY" = "true" ]; then
+            refs=$(git ls-remote --tags "git@$DEPENDENCY_NAME.github.com:tiobe/$DEPENDENCY_NAME.git" \
+              | awk '{print $2}')
+          elif [ -n "$GH_PAT" ]; then
+            refs=$(GH_TOKEN="$GH_PAT" gh api --paginate \
+              "repos/tiobe/$DEPENDENCY_NAME/git/matching-refs/tags" --jq '.[].ref')
+          else
+            echo "::error::Neither the deploy-key nor the gh-pat secret was provided; one of them is needed to read tiobe/$DEPENDENCY_NAME"
+            exit 1
+          fi
+          tag=$(printf '%s\n' "$refs" | sed -e 's#refs/tags/##' \
             | grep -v '\^{}$' | grep -E "$TAG_PATTERN" \
             | sort -V | tail -1)
           if [ -z "$tag" ]; then
