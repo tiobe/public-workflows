@@ -13,7 +13,7 @@ on:
         default: '^[0-9]+\.[0-9]+\.[0-9]+$'
         required: false
       ticket-id:
-        description: 'Prefix of the bump commit message and PR title: a bracketed tag such as "[devops]" (the default; rendered as "[devops] Pick up ...") or a ticket ID such as "#38576" (rendered as "#38576: Pick up ...")'
+        description: 'Prefix of the bump commit message and PR title: a bracketed tag such as "[devops]" (the default; rendered as "[devops] Pick up ...") or a ticket ID such as "RM-38576" (rendered as "RM-38576: Pick up ...")'
         type: string
         default: '[devops]'
         required: false
@@ -81,7 +81,7 @@ jobs:
           fi
           case "$TICKET_ID" in
             '['*']') prefix="$TICKET_ID" ;;    # a tag such as [devops]
-            *)       prefix="$TICKET_ID:" ;;   # a ticket ID such as #38576
+            *)       prefix="$TICKET_ID:" ;;   # a ticket ID such as RM-38576
           esac
           title="$prefix Pick up $DEPENDENCY_NAME $TAG"
           git config user.name "elegant-checkers-release-bot"

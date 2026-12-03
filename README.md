@@ -91,7 +91,7 @@ jobs:
     uses: tiobe/public-workflows/.github/workflows/elegant-checkers-dependency-check.yml@vN
     with:
       dependency-name: elegant-common
-      ticket-id: '#38576'   # optional, the default is '[devops]'
+      ticket-id: 'RM-38576'   # optional, the default is '[devops]'
     secrets:
       gh-pat: ${{ secrets.GH_PAT }}
 
@@ -116,7 +116,7 @@ GitHub's own error.
 
 The bump commit and PR title are `[devops] Pick up <dependency> <tag>` by default. `ticket-id`
 changes the prefix: a bracketed value is used as is, anything else is followed by a colon, so
-`'#38576'` gives `#38576: Pick up <dependency> <tag>`.
+`'RM-38576'` gives `RM-38576: Pick up <dependency> <tag>`.
 
 > **Breaking change:** earlier versions required a `deploy-key` secret (an SSH deploy key with
 > read access to the dependency repo). That input no longer exists, and passing it to this
