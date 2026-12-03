@@ -91,7 +91,7 @@ jobs:
     uses: tiobe/public-workflows/.github/workflows/elegant-checkers-dependency-check.yml@vN
     with:
       dependency-name: elegant-common
-      ticket-id: '#38576'   # optional, this is the default
+      ticket-id: 'RM-38576'   # optional, the default is '[devops]'
     secrets:
       gh-pat: ${{ secrets.GH_PAT }}
 
@@ -110,8 +110,13 @@ org-level secret it is meant to receive is called `GH_PAT`, so the caller maps o
 `gh-pat` is required. It is a token with read access to the dependency repo (e.g. the org-level
 `GH_PAT` secret). It is used to list the dependency's tags through the GitHub API, and for a
 read-only lookup that resolves the release tag's commit author for bump-PR auto-assignment
-(best-effort). If the token is rejected, the "Find latest release tag" step fails with GitHub's
-own error.
+(best-effort: the PR stays unassigned when the author has no GitHub account or is a bot such as
+`github-actions[bot]`). If the token is rejected, the "Find latest release tag" step fails with
+GitHub's own error.
+
+The bump commit and PR title are `[devops] Pick up <dependency> <tag>` by default. `ticket-id`
+changes the prefix: a bracketed value is used as is, anything else is followed by a colon, so
+`'RM-38576'` gives `RM-38576: Pick up <dependency> <tag>`.
 
 > **Breaking change:** earlier versions required a `deploy-key` secret (an SSH deploy key with
 > read access to the dependency repo). That input no longer exists, and passing it to this

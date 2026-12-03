@@ -13,9 +13,9 @@ on:
         default: '^[0-9]+\.[0-9]+\.[0-9]+$'
         required: false
       ticket-id:
-        description: 'Ticket ID prefix used in the bump commit message and PR title (e.g. "#38576")'
+        description: 'Prefix of the bump commit message and PR title: a bracketed tag such as "[devops]" (the default; rendered as "[devops] Pick up ...") or a ticket ID such as "RM-38576" (rendered as "RM-38576: Pick up ...")'
         type: string
-        default: '#38576'
+        default: '[devops]'
         required: false
     secrets:
       gh-pat:
@@ -72,19 +72,27 @@ jobs:
           TICKET_ID: ${{ inputs.ticket-id }}
         run: |
           branch="$DEPENDENCY_NAME-bump/$TAG"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+          # The full ref name matters: ls-remote matches a pattern against the
+          # end of each ref, so a bare "$branch" would also match a stray
+          # refs/heads/origin/$branch and wrongly report the branch as taken.
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null 2>&1; then
             echo "Branch $branch already exists -- an open PR presumably already covers this tag."
             exit 0
           fi
+          case "$TICKET_ID" in
+            '['*']') prefix="$TICKET_ID" ;;    # a tag such as [devops]
+            *)       prefix="$TICKET_ID:" ;;   # a ticket ID such as RM-38576
+          esac
+          title="$prefix Pick up $DEPENDENCY_NAME $TAG"
           git config user.name "elegant-checkers-release-bot"
           git config user.email "actions@tiobe.com"
           git checkout -b "$branch"
           echo "$TAG" > "$VERSION_FILE"
           git add "$VERSION_FILE"
-          git commit -m "$TICKET_ID: Pick up $DEPENDENCY_NAME $TAG"
+          git commit -m "$title"
           git push origin "$branch"
           gh pr create \
-            --title "$TICKET_ID: Pick up $DEPENDENCY_NAME $TAG" \
+            --title "$title" \
             --body "$DEPENDENCY_NAME released [$TAG](https://github.com/tiobe/$DEPENDENCY_NAME/releases/tag/$TAG). Merging this PR gives GitVersion a new commit on main to bump the patch version from, and triggers this repo's own release the same way any other commit to main would." \
             --head "$branch" \
             --base main
@@ -98,9 +106,14 @@ jobs:
           TAG: ${{ steps.latest.outputs.tag }}
         run: |
           branch="$DEPENDENCY_NAME-bump/$TAG"
-          login=$(GH_TOKEN="$READ_TOKEN" gh api "repos/tiobe/$DEPENDENCY_NAME/commits/$TAG" --jq '.author.login // empty')
+          # Only a real user can be assigned: a release commit made by a bot
+          # (e.g. github-actions[bot]) makes `gh pr edit --add-assignee` fail
+          # with "Assigning agents is not supported with GitHub App
+          # installation tokens", so such authors are treated as "no account".
+          login=$(GH_TOKEN="$READ_TOKEN" gh api "repos/tiobe/$DEPENDENCY_NAME/commits/$TAG" \
+            --jq '.author | select(.type == "User") | .login')
           if [ -z "$login" ]; then
-            echo "No GitHub account resolved for $DEPENDENCY_NAME tag $TAG -- leaving bump PR unassigned."
+            echo "No user account resolved for $DEPENDENCY_NAME tag $TAG (no linked account, or a bot) -- leaving bump PR unassigned."
             exit 0
           fi
           gh pr edit "$branch" --add-assignee "$login"
