@@ -93,7 +93,6 @@ jobs:
       dependency-name: elegant-common
       ticket-id: '#38576'   # optional, this is the default
     secrets:
-      deploy-key: ${{ secrets.ELEGANT_COMMON_DEPLOY_KEY }}
       gh-pat: ${{ secrets.GH_PAT }}
 
   check-elegant-sdk:
@@ -101,32 +100,23 @@ jobs:
     with:
       dependency-name: elegant-sdk
     secrets:
-      deploy-key: ${{ secrets.ELEGANT_SDK_DEPLOY_KEY }}
       gh-pat: ${{ secrets.GH_PAT }}
 ```
 
 Unlike the other workflows in this repo, this one declares an explicit `secrets:` block
-(`deploy-key`, `gh-pat`) instead of relying on `secrets: inherit` — the deploy-key secret name
-differs per dependency (`ELEGANT_COMMON_DEPLOY_KEY` vs `ELEGANT_SDK_DEPLOY_KEY`, etc.), and
-GitHub Actions has no way to derive that name dynamically from the `dependency-name` input, so
-the caller maps its own correctly-named secret in explicitly.
+instead of relying on `secrets: inherit`: the workflow reads a secret named `gh-pat`, while the
+org-level secret it is meant to receive is called `GH_PAT`, so the caller maps one to the other.
 
-Both secrets are optional, but at least one is needed to read the dependency repo:
+`gh-pat` is required. It is a token with read access to the dependency repo (e.g. the org-level
+`GH_PAT` secret). It is used to list the dependency's tags through the GitHub API, and for a
+read-only lookup that resolves the release tag's commit author for bump-PR auto-assignment
+(best-effort). If the token is rejected, the "Find latest release tag" step fails with GitHub's
+own error.
 
-- `deploy-key` — an SSH deploy key with read access to the dependency repo. When given, it is
-  used to list the dependency's tags, exactly as before.
-- `gh-pat` — a token with read access to the dependency repo (e.g. the org-level `GH_PAT`
-  secret). When no `deploy-key` is given, it is used to list the dependency's tags through the
-  GitHub API, so a caller can drop its per-dependency deploy-key secrets and pass only
-  `gh-pat`. In either case it is also used for a read-only lookup to resolve the release tag's
-  commit author for bump-PR auto-assignment (best-effort).
-
-A caller that no longer needs deploy keys therefore only has to pass:
-
-```yaml
-    secrets:
-      gh-pat: ${{ secrets.GH_PAT }}
-```
+> **Breaking change:** earlier versions required a `deploy-key` secret (an SSH deploy key with
+> read access to the dependency repo). That input no longer exists, and passing it to this
+> workflow is an error, so callers have to drop their `deploy-key:` line when moving to a
+> version that includes this change.
 
 `tag-pattern` defaults to plain semver with no prefix (elegant-common's and elegant-sdk's shared
 convention); override it per dependency if a future one tags differently.
