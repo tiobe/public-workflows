@@ -18,12 +18,9 @@ on:
         default: '#38576'
         required: false
     secrets:
-      deploy-key:
-        description: 'SSH deploy key with read access to the dependency repo (e.g. the calling repo''s existing ELEGANT_COMMON_DEPLOY_KEY / ELEGANT_SDK_DEPLOY_KEY secret)'
-        required: true
       gh-pat:
-        description: 'PAT with read access to the dependency repo, used to resolve the release tag''s commit author for bump-PR auto-assignment (e.g. the existing GH_PAT secret). Optional, best-effort.'
-        required: false
+        description: 'Token with read access to the dependency repo (e.g. the org-level GH_PAT secret). Used to list the dependency''s tags and, best-effort, to resolve the release tag''s commit author for bump-PR auto-assignment.'
+        required: true
 
 permissions:
   contents: write
@@ -38,32 +35,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up deploy key for tiobe/${{ inputs.dependency-name }}
-        env:
-          DEPLOY_KEY: ${{ secrets.deploy-key }}
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          umask 077
-          echo "$DEPLOY_KEY" > ~/.ssh/dependency_key
-          ssh-keyscan -H github.com >> ~/.ssh/known_hosts
-          cat >> ~/.ssh/config <<SSHCONFIG
-          Host $DEPENDENCY_NAME.github.com
-            HostName github.com
-            User git
-            IdentityFile ~/.ssh/dependency_key
-            IdentitiesOnly yes
-          SSHCONFIG
-
       - name: Find latest release tag
         id: latest
         env:
           TAG_PATTERN: ${{ inputs.tag-pattern }}
+          GH_TOKEN: ${{ secrets.gh-pat }}
         run: |
-          tag=$(git ls-remote --tags "git@$DEPENDENCY_NAME.github.com:tiobe/$DEPENDENCY_NAME.git" \
-            | awk '{print $2}' | sed -e 's#refs/tags/##' \
-            | grep -v '\^{}$' | grep -E "$TAG_PATTERN" \
-            | sort -V | tail -1)
+          # The API lists tags without peeled `^{}` entries. A failure here
+          # (e.g. a rejected token) fails the step with gh's own error rather
+          # than being reported as "No tag matching ...".
+          refs=$(gh api --paginate \
+            "repos/tiobe/$DEPENDENCY_NAME/git/matching-refs/tags" --jq '.[].ref')
+          tag=$(printf '%s\n' "$refs" | sed -e 's#refs/tags/##' \
+            | grep -E "$TAG_PATTERN" | sort -V | tail -1)
           if [ -z "$tag" ]; then
             echo "::error::No tag matching '$TAG_PATTERN' found on $DEPENDENCY_NAME"
             exit 1
